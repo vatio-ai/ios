@@ -10,22 +10,25 @@ observable state, and you draw it however your app looks.
 
 ## The quickest way
 
-Building your app with Claude Code, Cursor or Codex? Let your coding agent do
-all of this. In your app's project:
+Let your coding agent do all of this. Add the Vatio MCP to it, in Claude Code:
 
 ```bash
-npx @vatio-ai/skills
+claude mcp add --transport http vatio https://vatio.ai/mcp
 ```
 
-Then, in Claude Code, `/vatio-init` creates the agent from your app (in Cursor
-or Codex, ask it to use vatio-init). Then ask your coding agent to add this
-package, the tokens and a SwiftUI chat screen in your app's style. See [An AI agent in your iOS app](https://vatio.ai/docs/guides/ai-agent-in-your-ios-app).
+or run `npx @vatio-ai/skills` in your project for the `vatio` skill, or add
+`https://vatio.ai/mcp` to any MCP client. Then ask it to build the agent and
+add this package and a SwiftUI chat screen in your app's style. See
+<https://vatio.ai/docs/sdk/ios>.
 
 ## Setup
 
-**1. Allow your app.** A publishable key only works from the origins it
-allows, and an iOS app has its own. Creating the key and allowing the app is
-in the iOS guide: <https://vatio.ai/docs/sdk/ios>.
+**1. Get the key.** The app needs the workspace's publishable key
+(`vatpub_…`): the Vatio MCP's `get_status` returns it as
+`put_in_the_app.publishable_key`, and the inbox lists the workspace's keys
+under **Settings → API keys**. One key works for debug and release builds and
+from any app or site: there is no list of allowed origins to set. See
+<https://vatio.ai/docs/sdk/ios>.
 
 **2. Add the package** `https://github.com/vatio-ai/ios` in Xcode
 (File → Add Package Dependencies…) or in `Package.swift`, and import `Vatio`:
@@ -35,7 +38,7 @@ in the iOS guide: <https://vatio.ai/docs/sdk/ios>.
 ```
 
 **3. Create a client** with the `vatpub_` token. It is meant to ship inside
-the app. A `vat_` token is a developer secret: never put one in an app.
+the app. A secret key (`vsk_…`) must never be in an app.
 
 ```swift
 import Vatio
@@ -176,7 +179,7 @@ pending message is removed from `messages`.
 `Example/` is a runnable version of this, with a settings tab for the workspace,
 token and base URL. It also paints each new reply progressively, as the web
 widget does (`TypewriterText` in `Views.swift`): the SDK delivers the reply
-whole, and the effect is purely on screen, so copy it if you want it. Allow `ios-app://ai.vatio.example` on the token you use (`--origin` above), then:
+whole, and the effect is purely on screen, so copy it if you want it. Put the workspace's publishable key in its settings tab, then:
 
 ```bash
 open Example/VatioExample.xcodeproj    # ⌘R on a simulator
@@ -288,9 +291,9 @@ Every failure is a `VatioError` with a `code`, a `message` and the HTTP
 
 | `code` | Meaning |
 |---|---|
-| `origin_not_allowed` | `ios-app://<bundle id>` is not among the token's allowed origins |
+| `origin_not_allowed` | The request named no origin (neither an `Origin` nor a `Referer` header); the SDK sends `ios-app://` plus the bundle id on every request |
 | `wrong_token_kind` | The token is not a `vatpub_` publishable token |
-| `no_agent_deployed` | Nothing is published to the token's environment |
+| `no_agent_deployed` | The workspace has no agent yet |
 | `blank_content`, `content_too_long` | The message is empty or over 4,000 characters |
 | `too_many_files`, `file_too_large`, `unsupported_file_type` | More than four files, one over 8 MB, or a type the agent cannot read |
 | `rate_limited` | Too many requests; back off |
