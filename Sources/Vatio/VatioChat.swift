@@ -197,6 +197,15 @@ public final class VatioChat: ObservableObject {
         try await connect(to: chat, loadHistory: true)
     }
 
+    /// Switches to the conversation with this id: the `chat_id` a push
+    /// notification carried. It must be this visitor's (see
+    /// `Vatio.conversation(id:visitorToken:)`), or this throws `not_found`
+    /// and leaves the current conversation as it was.
+    public func open(conversationID: Int) async throws {
+        let conversation = try await vatio.conversation(id: conversationID, visitorToken: visitorToken)
+        try await open(conversation)
+    }
+
     /// Forgets the stored conversation and clears `messages`. The next `send`
     /// starts a new one. Server history is kept.
     public func startOver() {

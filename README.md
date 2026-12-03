@@ -34,7 +34,7 @@ from any app or site: there is no list of allowed origins to set. See
 (File → Add Package Dependencies…) or in `Package.swift`, and import `Vatio`:
 
 ```swift
-.package(url: "https://github.com/vatio-ai/ios", from: "0.5.0")
+.package(url: "https://github.com/vatio-ai/ios", from: "0.6.0")
 ```
 
 **3. Create a client** with the `vatpub_` token. It is meant to ship inside
@@ -69,6 +69,7 @@ try await chat.dismissFeedback()     // or decline it
 try await vatio.config()             // agent name, avatar, accent, greeting, suggestions
 try await vatio.conversations()      // this visitor's past conversations
 try await chat.open(conversation)    // switch to one of them
+try await chat.open(conversationID: id) // or to one by id, e.g. a push notification's chat_id
 ```
 
 A `VatioMessage` has `id`, `role` (`.user`, `.assistant`), `content` (markdown,
@@ -281,8 +282,8 @@ workspace and per signed-in user. Chat credentials last 12 hours; after that,
 `resume()` finds nothing and the next `send` starts a new conversation.
 
 Limits are the same as on the web: 4,000 characters per message, and per IP
-and workspace, per minute, 10 conversations started, 30 messages and 60
-configuration reads or conversation lists.
+and workspace, per minute, 10 conversations started, 30 messages, 60
+configuration reads or conversation lists, and 30 conversations opened by id.
 
 ## Errors
 

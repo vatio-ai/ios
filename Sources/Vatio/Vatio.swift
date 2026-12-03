@@ -11,7 +11,7 @@ import Foundation
 /// steps are in https://vatio.ai/docs/sdk/ios.
 /// A `vat_` token is a developer secret and must never ship in an app.
 public struct Vatio: Sendable {
-    public static let version = "0.5.0"
+    public static let version = "0.6.0"
 
     public let workspace: String
     public let token: String
@@ -72,6 +72,32 @@ public struct Vatio: Sendable {
         }
         let data = try await send(request)
         return (try decode(WireList<WireConversation>.self, data).data ?? []).map(\.conversation)
+    }
+
+    /// One of this visitor's conversations by its id: the `chat_id` a push
+    /// notification carried about a message the agent wrote first. Open it
+    /// with `VatioChat.open(_:)`, or call `VatioChat.open(conversationID:)`.
+    ///
+    /// Vatio answers only the person it belongs to: pass the same
+    /// `visitorToken` you give `VatioChat` for a conversation they had signed
+    /// in, which works on any device. An anonymous one opens on the install
+    /// it started on. Anything else throws `not_found`: another person's, one
+    /// in another environment and one that does not exist look the same.
+    public func conversation(id: Int, visitorToken: String? = nil) async throws -> VatioConversation {
+        try validateToken()
+        let visitorToken = visitorToken.flatMap { $0.isEmpty ? nil : $0 }
+        let visitorRef = storage(visitorToken).visitorRef
+        guard visitorRef != nil || visitorToken != nil else {
+            throw VatioError(code: "not_found", message: "no conversation \(id) for this visitor", status: 404)
+        }
+
+        let query = visitorRef.map { "?visitor_ref=\(queryEscaped($0))" } ?? ""
+        var request = try urlRequest("GET", "chats/\(id)\(query)", bearer: token)
+        if let visitorToken {
+            request.setValue(visitorToken, forHTTPHeaderField: "Vatio-Visitor-Token")
+        }
+        let data = try await send(request)
+        return try decode(WireConversation.self, data).conversation
     }
 
     // MARK: - Internals
