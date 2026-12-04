@@ -265,7 +265,7 @@ public enum ReplyStyle: String, Sendable {
     case instant
 }
 
-/// The agent's public branding and the widget copy configured in `vatio.yml`.
+/// The agent's public branding and the widget copy, set in the inbox's Web chat page.
 public struct VatioConfig: Sendable {
     public let workspace: String
     public let environment: String
