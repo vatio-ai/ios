@@ -11,7 +11,7 @@ import Foundation
 /// steps are in https://vatio.ai/docs/sdk/ios.
 /// A `vat_` token is a developer secret and must never ship in an app.
 public struct Vatio: Sendable {
-    public static let version = "0.6.0"
+    public static let version = "0.7.0"
 
     public let workspace: String
     public let token: String
@@ -116,13 +116,19 @@ public struct Vatio: Sendable {
         }
     }
 
-    func request(_ method: String, _ path: String, bearer: String, body: [String: Any]? = nil) async throws -> Data {
+    /// `timeout` overrides the session's for a call that waits on someone
+    /// else; a status in `accepting` returns its body instead of throwing.
+    func request(
+        _ method: String, _ path: String, bearer: String, body: [String: Any]? = nil,
+        timeout: TimeInterval? = nil, accepting: Set<Int> = []
+    ) async throws -> Data {
         var request = try urlRequest(method, path, bearer: bearer)
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        return try await send(request)
+        if let timeout { request.timeoutInterval = timeout }
+        return try await send(request, accepting: accepting)
     }
 
     /// multipart/form-data: `content` and one `files[]` part per upload.
@@ -166,7 +172,7 @@ public struct Vatio: Sendable {
         return request
     }
 
-    private func send(_ request: URLRequest) async throws -> Data {
+    private func send(_ request: URLRequest, accepting: Set<Int> = []) async throws -> Data {
         let data: Data
         let response: URLResponse
         do {
@@ -176,7 +182,7 @@ public struct Vatio: Sendable {
         }
 
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard (200..<300).contains(status) else { throw errorFrom(data, status: status) }
+        guard (200..<300).contains(status) || accepting.contains(status) else { throw errorFrom(data, status: status) }
         return data
     }
 

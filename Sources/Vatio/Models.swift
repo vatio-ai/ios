@@ -38,6 +38,10 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
     /// as the agent wrote it, for a client that draws none: to draw them, show
     /// `textWithoutButtons` and a button per entry under it.
     public let buttons: [VatioButton]
+    /// A card asking the visitor to confirm what the agent is about to do
+    /// for them, on the reply that asked for it; nil on every other message.
+    /// Only their tap answers it: `VatioChat.answerConfirmation`.
+    public let confirmation: VatioConfirmation?
 
     public var isFromVisitor: Bool { role == .user }
 
@@ -51,7 +55,8 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
 
     public init(
         id: Int, role: Role, content: String, createdAt: Date? = nil, isPending: Bool = false,
-        attachments: [VatioAttachment] = [], isMediaLabel: Bool = false, buttons: [VatioButton] = []
+        attachments: [VatioAttachment] = [], isMediaLabel: Bool = false, buttons: [VatioButton] = [],
+        confirmation: VatioConfirmation? = nil
     ) {
         self.id = id
         self.role = role
@@ -61,6 +66,14 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
         self.attachments = attachments
         self.isMediaLabel = isMediaLabel
         self.buttons = buttons
+        self.confirmation = confirmation
+    }
+
+    func with(confirmation: VatioConfirmation?) -> VatioMessage {
+        VatioMessage(
+            id: id, role: role, content: content, createdAt: createdAt, isPending: isPending,
+            attachments: attachments, isMediaLabel: isMediaLabel, buttons: buttons, confirmation: confirmation
+        )
     }
 }
 
@@ -84,6 +97,72 @@ public struct VatioButton: Hashable, Sendable {
 
     var isLink: Bool {
         type == "url" && (link.lowercased().hasPrefix("https://") || link.lowercased().hasPrefix("http://"))
+    }
+}
+
+/// A card asking the visitor to confirm something the agent is about to do
+/// for them (book, pay, cancel), from a tool that waits for their own yes.
+/// Draw `text` with Confirm and Cancel while `isOpen`, and its status
+/// otherwise. Only the visitor's tap answers it, with
+/// `VatioChat.answerConfirmation`: the agent cannot, and a "yes" typed in
+/// the chat does not.
+public struct VatioConfirmation: Identifiable, Hashable, Sendable {
+    public enum Status: Hashable, Sendable {
+        /// Waiting for the tap: draw Confirm and Cancel while `expiresAt` is ahead.
+        case pending
+        /// Confirm was tapped and the call is out.
+        case confirming
+        /// Done. `message` has the business's own words, when it gave any.
+        case confirmed
+        /// Confirm was tapped and it could not be done.
+        case failed
+        /// Cancel was tapped, or the agent called it off.
+        case cancelled
+        /// Nobody tapped it in time.
+        case expired
+        /// A status this SDK version does not know yet, passed through as
+        /// sent. Treat it as closed.
+        case other(String)
+
+        init(_ raw: String) {
+            switch raw {
+            case "pending": self = .pending
+            case "confirming": self = .confirming
+            case "confirmed": self = .confirmed
+            case "failed": self = .failed
+            case "cancelled": self = .cancelled
+            case "expired": self = .expired
+            default: self = .other(raw)
+            }
+        }
+    }
+
+    public let id: String
+    public let status: Status
+    /// What it will do, in the business's own words or the tool's.
+    public let text: String
+    /// When it lapses unanswered; nil when it does not.
+    public let expiresAt: Date?
+    public let answeredAt: Date?
+    /// What came of it, in the business's own words, once `confirmed`; nil
+    /// otherwise. The agent's reply about it arrives as a message either way.
+    public let message: String?
+
+    /// Still takes a tap: pending, and not past `expiresAt`.
+    public var isOpen: Bool {
+        status == .pending && (expiresAt.map { $0 > Date() } ?? true)
+    }
+
+    public init(
+        id: String, status: Status, text: String, expiresAt: Date? = nil, answeredAt: Date? = nil,
+        message: String? = nil
+    ) {
+        self.id = id
+        self.status = status
+        self.text = text
+        self.expiresAt = expiresAt
+        self.answeredAt = answeredAt
+        self.message = message
     }
 }
 
@@ -269,6 +348,7 @@ struct WireMessage: Decodable {
     let attachments: [WireAttachment]?
     let content_is_media_label: Bool?
     let buttons: [WireButton]?
+    let confirmation: WireConfirmation?
 
     var message: VatioMessage {
         VatioMessage(
@@ -278,9 +358,40 @@ struct WireMessage: Decodable {
             createdAt: parseDate(occurred_at ?? created_at),
             attachments: (attachments ?? []).map(\.attachment),
             isMediaLabel: content_is_media_label ?? false,
-            buttons: (buttons ?? []).compactMap(\.button)
+            buttons: (buttons ?? []).compactMap(\.button),
+            confirmation: confirmation?.confirmation
         )
     }
+}
+
+struct WireConfirmation: Decodable {
+    let id: String?
+    let status: String?
+    let text: String?
+    let expires_at: String?
+    let answered_at: String?
+    let message: String?
+
+    // Nil without an id, so a card of a shape this version cannot read
+    // leaves its message alone.
+    var confirmation: VatioConfirmation? {
+        guard let id else { return nil }
+        return VatioConfirmation(
+            id: id,
+            status: .init(status ?? ""),
+            text: text ?? "",
+            expiresAt: parseDate(expires_at),
+            answeredAt: parseDate(answered_at),
+            message: message
+        )
+    }
+}
+
+/// The answer to a tap: the card, and on a 409 also why it was closed.
+struct WireConfirmationEnvelope: Decodable {
+    let confirmation: WireConfirmation?
+    let error: String?
+    let error_description: String?
 }
 
 struct WireButton: Decodable {

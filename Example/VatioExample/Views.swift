@@ -74,6 +74,9 @@ struct ConversationView: View {
                                 onFinish: { store.settle([message]) }
                             )
                             .id(message.id)
+                            if let confirmation = message.confirmation {
+                                ConfirmationCard(chat: chat, confirmation: confirmation)
+                            }
                         }
                         if let feedback = chat.feedback, feedback.isOpen || feedback.rating != nil {
                             FeedbackCard(chat: chat, feedback: feedback)
@@ -314,6 +317,63 @@ struct TypewriterText: View {
 /// What Vatio's feedback moment looks like in this app. The SDK only says
 /// when to ask (`chat.feedback`) and takes the answer (`rate`,
 /// `dismissFeedback`); the card is yours to design.
+/// A confirmation card, under the reply that asked for it. The SDK says what
+/// it says and where it stands (`message.confirmation`) and takes the tap
+/// (`answerConfirmation`); the card is yours to design.
+struct ConfirmationCard: View {
+    @ObservedObject var chat: VatioChat
+    let confirmation: VatioConfirmation
+
+    @State private var sending = false
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(confirmation.text).font(.subheadline.weight(.semibold))
+            if confirmation.isOpen {
+                HStack(spacing: 8) {
+                    Button { answer(confirm: false) } label: { Text("Cancelar").frame(maxWidth: .infinity) }
+                        .buttonStyle(.bordered)
+                    Button { answer(confirm: true) } label: { Text("Confirmar").frame(maxWidth: .infinity) }
+                        .buttonStyle(.borderedProminent)
+                }
+            } else {
+                Text(status).font(.footnote).foregroundStyle(.secondary)
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(.red) }
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+        .disabled(sending)
+    }
+
+    private var status: String {
+        switch confirmation.status {
+        case .confirming: return "Confirmando…"
+        case .confirmed: return confirmation.message ?? "Listo"
+        case .failed: return "No se pudo hacer"
+        case .cancelled: return "Cancelado"
+        case .pending, .expired: return "Se venció sin respuesta"
+        case .other: return "Ya no está abierta"
+        }
+    }
+
+    private func answer(confirm: Bool) {
+        sending = true
+        error = nil
+        Task {
+            do {
+                try await chat.answerConfirmation(confirmation.id, confirm: confirm)
+            } catch {
+                self.error = (error as? VatioError)?.message ?? error.localizedDescription
+            }
+            sending = false
+        }
+    }
+}
+
 struct FeedbackCard: View {
     @ObservedObject var chat: VatioChat
     let feedback: VatioFeedback

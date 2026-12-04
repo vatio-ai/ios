@@ -11,7 +11,8 @@ final class Cable {
         case typing(Bool)
         case message(VatioMessage)
         case feedback(VatioFeedback?)
-        case updated(id: Int, content: String, isMediaLabel: Bool)
+        /// `confirmation` is nil when the card did not change.
+        case updated(id: Int, content: String, isMediaLabel: Bool, confirmation: VatioConfirmation?)
         case closed
     }
 
@@ -120,10 +121,14 @@ final class Cable {
                 onEvent(.message(wire.message))
             case "message_updated":
                 guard let update = event["message"] as? [String: Any], let id = update["id"] as? Int else { return }
+                let card = update["confirmation"]
+                    .flatMap { try? JSONSerialization.data(withJSONObject: $0) }
+                    .flatMap { try? JSONDecoder().decode(WireConfirmation.self, from: $0) }
                 onEvent(.updated(
                     id: id,
                     content: update["content"] as? String ?? "",
-                    isMediaLabel: update["content_is_media_label"] as? Bool ?? false
+                    isMediaLabel: update["content_is_media_label"] as? Bool ?? false,
+                    confirmation: card?.confirmation
                 ))
             case "feedback":
                 let wire = event["feedback"]

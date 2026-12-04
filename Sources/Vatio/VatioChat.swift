@@ -68,6 +68,8 @@ public final class VatioChat: ObservableObject {
     private static let pollInterval: UInt64 = 1_500_000_000
     private static let pollWindow: TimeInterval = 45
     private static let subscribeTimeout: UInt64 = 10_000_000_000
+    // A tap waits for the business's backend, which may take its 30 seconds.
+    private static let confirmationTimeout: TimeInterval = 90
     // Nothing pushes the feedback moment without a socket either, so polling
     // asks for it, around the two times Vatio offers one after the agent
     // speaks: a few seconds later when the visitor closed the topic, two
@@ -182,6 +184,38 @@ public final class VatioChat: ObservableObject {
     /// Declines the feedback moment; it is not offered again.
     public func dismissFeedback() async throws {
         try await answerFeedback(dismiss: true)
+    }
+
+    /// The visitor's tap on a confirmation card (`message.confirmation`):
+    /// `confirm: true` has the agent do it, `false` not. Returns the card as
+    /// it now is, once the business's backend answered, which can take half a
+    /// minute -- also when it was already answered or had lapsed, so draw its
+    /// status either way. The message in `messages` takes the new card, and
+    /// the agent's reply about it arrives as a new message. Throws
+    /// `not_found`, `rate_limited`, `network_error`, ….
+    @discardableResult
+    public func answerConfirmation(_ id: String, confirm: Bool) async throws -> VatioConfirmation {
+        guard let chat = current else {
+            throw VatioError(code: "no_conversation", message: "there is no conversation")
+        }
+        let data = try await vatio.request(
+            "POST", "chats/\(chat.chatID)/confirmations/\(queryEscaped(id))", bearer: chat.chatToken,
+            body: ["answer": confirm ? "confirm" : "cancel"], timeout: Self.confirmationTimeout,
+            // Already answered or lapsed: the card as it is.
+            accepting: [409]
+        )
+        let envelope = try vatio.decode(WireConfirmationEnvelope.self, data)
+        guard let card = envelope.confirmation?.confirmation else {
+            throw VatioError(
+                code: envelope.error ?? "invalid_response",
+                message: envelope.error_description ?? "unexpected response from Vatio"
+            )
+        }
+        guard current?.chatID == chat.chatID else { return card }
+        show(card)
+        // Without a socket, nothing else brings the agent's reply about it.
+        if !subscribed { pollFor(Self.pollWindow) }
+        return card
     }
 
     /// Switches to one of the visitor's past conversations, from
@@ -361,13 +395,15 @@ public final class VatioChat: ObservableObject {
         case .feedback(let offered):
             feedback = offered
 
-        case .updated(let id, let content, let isMediaLabel):
-            // A voice note's transcript, in where the "Audio" label stood.
+        case .updated(let id, let content, let isMediaLabel, let confirmation):
+            // A voice note's transcript, in where the "Audio" label stood, or
+            // a confirmation card that changed. A transcript leaves the card.
             guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
             let old = messages[index]
             messages[index] = VatioMessage(
                 id: old.id, role: old.role, content: content, createdAt: old.createdAt,
-                attachments: old.attachments, isMediaLabel: isMediaLabel, buttons: old.buttons
+                attachments: old.attachments, isMediaLabel: isMediaLabel, buttons: old.buttons,
+                confirmation: confirmation ?? old.confirmation
             )
 
         case .closed:
@@ -508,10 +544,24 @@ public final class VatioChat: ObservableObject {
         sort()
     }
 
+    // The card as it now is, on the message that carries it.
+    private func show(_ card: VatioConfirmation, onMessage id: Int? = nil) {
+        let index = id.map { id in messages.firstIndex { $0.id == id } }
+            ?? messages.firstIndex { $0.confirmation?.id == card.id }
+        guard let index, messages[index].confirmation != card else { return }
+        messages[index] = messages[index].with(confirmation: card)
+    }
+
     private func merge(_ incoming: [VatioMessage]) {
         guard !incoming.isEmpty else { return }
         var known = Set(messages.map(\.id))
-        for message in incoming where !known.contains(message.id) {
+        for message in incoming {
+            guard !known.contains(message.id) else {
+                // History loaded again (a resume after close()) brings a card
+                // answered or lapsed since.
+                if let card = message.confirmation { show(card, onMessage: message.id) }
+                continue
+            }
             // A resync can return the visitor's message before `send` hears
             // back: it replaces the pending copy instead of doubling it.
             if message.role == .user,

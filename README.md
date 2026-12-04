@@ -65,6 +65,7 @@ chat.close()                         // disconnect
 
 try await chat.rate(.good)           // answer it: .good .neutral .bad (+ comment:)
 try await chat.dismissFeedback()     // or decline it
+try await chat.answerConfirmation(card.id, confirm: true)   // the tap on a message.confirmation card
 
 try await vatio.config()             // agent name, avatar, accent, greeting, suggestions
 try await vatio.conversations()      // this visitor's past conversations
@@ -234,6 +235,19 @@ was resumed. Show your own prompt while `feedback.isOpen` and answer with
 `rate(_:comment:)` (a comment of up to 2,000 characters, meant for `.neutral`
 and `.bad`) or `dismissFeedback()`. It goes back to nil when the visitor writes
 again without answering. `Example/` has a card for it (`FeedbackCard`).
+
+## Confirmation cards
+
+A tool the agent may not run on its own word (`approval: {by: contact}`, see
+<https://vatio.ai/docs/tools#approval>) puts a card on the reply that asked
+for it: `message.confirmation`, a `VatioConfirmation` with `text` (what it will
+do), `status` (`.pending`, `.confirming`, `.confirmed`, `.failed`,
+`.cancelled`, `.expired`), `expiresAt` and, once confirmed, the business's own
+`message`. Draw `text` with Confirm and Cancel while `isOpen`, and the status
+otherwise. `answerConfirmation(id, confirm:)` is the visitor's tap: it returns
+the card as it now is and updates the message, and the agent's reply follows as
+a new message. Only that tap confirms: the agent cannot, and a "yes" typed in
+the chat does not. `Example/` has a card for it (`ConfirmationCard`).
 
 ## Signed-in users
 
