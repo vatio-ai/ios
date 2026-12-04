@@ -241,7 +241,7 @@ again without answering. `Example/` has a card for it (`FeedbackCard`).
 ## Confirmation cards
 
 A tool the agent may not run on its own word (`approval: {by: contact}`, see
-<https://vatio.ai/docs/tools#approval>) puts a card on the reply that asked
+<https://vatio.ai/docs/approvals>) puts a card on the reply that asked
 for it: `message.confirmation`, a `VatioConfirmation` with `text` (what it will
 do), `status` (`.pending`, `.confirming`, `.confirmed`, `.failed`,
 `.cancelled`, `.expired`), `expiresAt` and, once confirmed, the business's own
