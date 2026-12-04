@@ -27,14 +27,16 @@ add this package and a SwiftUI chat screen in your app's style. See
 (`vatpub_…`): the Vatio MCP's `get_status` returns it as
 `put_in_the_app.publishable_key`, and the inbox lists the workspace's keys
 under **Settings → API keys**. One key works for debug and release builds and
-from any app or site: there is no list of allowed origins to set. See
-<https://vatio.ai/docs/sdk/ios>.
+from any app or site: there is no list of allowed origins to set. A debug
+build (run from Xcode) talks to the newest version of the agent, the one your
+team has, and its conversations are your team's; a release build talks to the
+version everyone has. See <https://vatio.ai/docs/sdk/ios>.
 
 **2. Add the package** `https://github.com/vatio-ai/ios` in Xcode
 (File → Add Package Dependencies…) or in `Package.swift`, and import `Vatio`:
 
 ```swift
-.package(url: "https://github.com/vatio-ai/ios", from: "0.6.0")
+.package(url: "https://github.com/vatio-ai/ios", from: "0.8.0")
 ```
 
 **3. Create a client** with the `vatpub_` token. It is meant to ship inside

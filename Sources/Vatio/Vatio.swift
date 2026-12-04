@@ -11,7 +11,7 @@ import Foundation
 /// steps are in https://vatio.ai/docs/sdk/ios.
 /// A `vat_` token is a developer secret and must never ship in an app.
 public struct Vatio: Sendable {
-    public static let version = "0.7.0"
+    public static let version = "0.8.0"
 
     public let workspace: String
     public let token: String
@@ -169,6 +169,11 @@ public struct Vatio: Sendable {
         request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
         request.setValue(origin, forHTTPHeaderField: "Origin")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
+        #if DEBUG
+        // A build from Xcode talks to the newest version of the agent, the one
+        // the team has, with the same publishable key as the App Store build.
+        request.setValue("1", forHTTPHeaderField: "Vatio-Debug-Build")
+        #endif
         return request
     }
 
