@@ -36,7 +36,7 @@ version everyone has. See <https://vatio.ai/docs/sdk/ios>.
 (File → Add Package Dependencies…) or in `Package.swift`, and import `Vatio`:
 
 ```swift
-.package(url: "https://github.com/vatio-ai/ios", from: "0.8.0")
+.package(url: "https://github.com/vatio-ai/ios", from: "0.9.0")
 ```
 
 **3. Create a client** with the `vatpub_` token. It is meant to ship inside
@@ -67,6 +67,7 @@ chat.close()                         // disconnect
 
 try await chat.rate(.good)           // answer it: .good .neutral .bad (+ comment:)
 try await chat.dismissFeedback()     // or decline it
+try await chat.tap(option)           // the tap on an option: a "reply" button, under a reply or on a card
 try await chat.answerConfirmation(card.id, confirm: true)   // the tap on a message.confirmation card
 
 try await vatio.config()             // agent name, avatar, accent, greeting, suggestions
@@ -238,6 +239,20 @@ was resumed. Show your own prompt while `feedback.isOpen` and answer with
 and `.bad`) or `dismissFeedback()`. It goes back to nil when the visitor writes
 again without answering. `Example/` has a card for it (`FeedbackCard`).
 
+## Buttons, options and cards
+
+What a reply puts under its text is in `message.buttons`: one link
+(`type == "url"`, open its `url`) or up to ten options a tool returned
+(`type == "reply"`, `isOption`, with an `id` and an optional `description`),
+never both. `message.cards` lists two to ten `VatioCard`s to draw side by
+side, each with a `title`, and an optional `text`, `image` and `button` (a
+link or an option). `chat.tap(option)` sends an option as the visitor's
+message, like `send`, and the stored message has the option's id as
+`buttonID`; it throws `unknown_button` for an option the latest replies no
+longer offer. `content` still names every link, option and card; draw
+`textWithoutButtons` above them. `Example/` has both (`OptionChips`,
+`CardRow`). See <https://vatio.ai/docs/buttons#in-your-app>.
+
 ## Confirmation cards
 
 A tool the agent may not run on its own word (`approval: {by: contact}`, see
@@ -313,6 +328,7 @@ Every failure is a `VatioError` with a `code`, a `message` and the HTTP
 | `no_agent_deployed` | The workspace has no agent yet |
 | `blank_content`, `content_too_long` | The message is empty or over 4,000 characters |
 | `too_many_files`, `file_too_large`, `unsupported_file_type` | More than four files, one over 8 MB, or a type the agent cannot read |
+| `invalid_button`, `unknown_button` | `tap` got a link instead of an option, or an option the conversation's latest replies no longer offer |
 | `rate_limited` | Too many requests; back off |
 | `subscription_rejected` | The chat credential expired; the next `send` starts a new conversation |
 | `network_error` | The request never got an answer |

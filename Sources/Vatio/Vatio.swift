@@ -10,7 +10,7 @@ import Foundation
 /// It works from any app; the steps are in https://vatio.ai/docs/sdk/ios.
 /// A secret key (`vsk_…`) stays on your server and must never ship in an app.
 public struct Vatio: Sendable {
-    public static let version = "0.8.0"
+    public static let version = "0.9.0"
 
     public let workspace: String
     public let token: String

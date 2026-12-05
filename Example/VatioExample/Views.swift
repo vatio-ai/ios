@@ -74,6 +74,17 @@ struct ConversationView: View {
                                 onFinish: { store.settle([message]) }
                             )
                             .id(message.id)
+                            // The options and cards under a reply take a tap
+                            // only while it is the last message: a tap is a
+                            // message of its own, so it closes them too.
+                            let isLast = message.id == chat.messages.last?.id
+                            let options = message.buttons.filter(\.isOption)
+                            if !options.isEmpty {
+                                OptionChips(options: options, isOpen: isLast) { store.tap($0) }
+                            }
+                            if !message.cards.isEmpty {
+                                CardRow(cards: message.cards, isOpen: isLast) { store.tap($0) }
+                            }
                             if let confirmation = message.confirmation {
                                 ConfirmationCard(chat: chat, confirmation: confirmation)
                             }
@@ -164,6 +175,100 @@ struct Bubble: View {
                 }
             }
             if !message.isFromVisitor { Spacer(minLength: 40) }
+        }
+    }
+}
+
+/// The options a tool returned, under the reply that offers them: a chip
+/// each, with its description under the title when it has one. Their titles
+/// come out of the text above (`textWithoutButtons`), and a tap goes out with
+/// `chat.tap`.
+struct OptionChips: View {
+    let options: [VatioButton]
+    let isOpen: Bool
+    var onTap: (VatioButton) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(options, id: \.self) { option in
+                    Button { onTap(option) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(option.title).font(.subheadline)
+                            if let description = option.description {
+                                Text(description).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                }
+            }
+        }
+        .disabled(!isOpen)
+    }
+}
+
+/// The cards a reply shows, side by side: picture, title, text and button. A
+/// link opens its url, an option goes out with `chat.tap`.
+struct CardRow: View {
+    let cards: [VatioCard]
+    let isOpen: Bool
+    var onTap: (VatioButton) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 10) {
+                ForEach(Array(cards.enumerated()), id: \.offset) { _, card in
+                    VStack(alignment: .leading, spacing: 6) {
+                        if let image = card.image {
+                            AsyncImage(url: image) { image in
+                                image.resizable().scaledToFill()
+                            } placeholder: {
+                                Color(.tertiarySystemFill)
+                            }
+                            .frame(width: 200, height: 120)
+                            .clipped()
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(card.title).font(.subheadline.weight(.semibold))
+                            if let text = card.text {
+                                Text(text).font(.footnote).foregroundStyle(.secondary).lineLimit(3)
+                            }
+                            Spacer(minLength: 0)
+                            if let button = card.button {
+                                CardButton(button: button, isOpen: isOpen, onTap: onTap)
+                            }
+                        }
+                        .padding([.horizontal, .bottom], 10)
+                        .padding(.top, card.image == nil ? 10 : 0)
+                    }
+                    .frame(width: 200, alignment: .leading)
+                    .frame(maxHeight: .infinity, alignment: .top)
+                    .background(Color(.secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                }
+            }
+            // Every card as tall as the tallest, so the buttons line up.
+            .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+struct CardButton: View {
+    let button: VatioButton
+    let isOpen: Bool
+    var onTap: (VatioButton) -> Void
+
+    var body: some View {
+        if button.isOption {
+            Button { onTap(button) } label: { Text(button.title).frame(maxWidth: .infinity) }
+                .buttonStyle(.borderedProminent)
+                .disabled(!isOpen)
+        } else if button.type == "url", let url = button.url {
+            Link(destination: url) {
+                Label(button.title, systemImage: "arrow.up.right").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
     }
 }

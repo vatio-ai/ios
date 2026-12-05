@@ -34,10 +34,20 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
     /// `content` is only a stand-in ("Image", "Audio") for a message that was
     /// just a file: draw the attachment, not the word.
     public let isMediaLabel: Bool
-    /// Links the agent's reply sends as buttons. `content` still has each one
-    /// as the agent wrote it, for a client that draws none: to draw them, show
-    /// `textWithoutButtons` and a button per entry under it.
+    /// What the agent's reply puts under its text: one link (`url`), or up to
+    /// ten options to tap (`reply`). `content` still names each one as the
+    /// agent wrote it, for a client that draws none: to draw them, show
+    /// `textWithoutButtons` and a button per entry under it, and send an
+    /// option's tap with `VatioChat.tap`.
     public let buttons: [VatioButton]
+    /// Cards the reply shows, two to ten, each with a picture, a title, a text
+    /// and a button (a link or an option); empty on every other message. Each
+    /// card's title is still a line of `content`, which `textWithoutButtons`
+    /// leaves out.
+    public let cards: [VatioCard]
+    /// On the visitor's own message that was a tap: the option's id. Nil on
+    /// every other message.
+    public let buttonID: String?
     /// A card asking the visitor to confirm what the agent is about to do
     /// for them, on the reply that asked for it; nil on every other message.
     /// Only their tap answers it: `VatioChat.answerConfirmation`.
@@ -45,18 +55,28 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
 
     public var isFromVisitor: Bool { role == .user }
 
-    /// `content` without the links its buttons carry, for the text above the
-    /// buttons. A link on a line of its own takes the line with it, one inside
-    /// a sentence leaves its words: how Vatio takes it out of a WhatsApp
-    /// message.
+    /// `content` without what its buttons and cards draw, for the text above
+    /// them: a button's link (a link on a line of its own takes the line with
+    /// it, one inside a sentence leaves its words), and the lines that name an
+    /// option or a card. How Vatio takes them out of a WhatsApp message.
     public var textWithoutButtons: String {
-        buttons.filter(\.isLink).reduce(content) { text, button in withoutLink(text, button.link) }
+        let linked = buttons.filter(\.isLink).reduce(content) { text, button in withoutLink(text, button.link ?? "") }
+        let titles = Set((buttons.filter(\.isOption).map(\.title) + cards.map(\.title)).map(plainLine).filter { !$0.isEmpty })
+        guard !titles.isEmpty else { return linked }
+        return linked.components(separatedBy: "\n")
+            .filter { line in
+                let plain = plainLine(line)
+                return plain.isEmpty || !titles.contains(plain)
+            }
+            .joined(separator: "\n")
+            .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public init(
         id: Int, role: Role, content: String, createdAt: Date? = nil, isPending: Bool = false,
         attachments: [VatioAttachment] = [], isMediaLabel: Bool = false, buttons: [VatioButton] = [],
-        confirmation: VatioConfirmation? = nil
+        cards: [VatioCard] = [], buttonID: String? = nil, confirmation: VatioConfirmation? = nil
     ) {
         self.id = id
         self.role = role
@@ -66,37 +86,85 @@ public struct VatioMessage: Identifiable, Hashable, Sendable {
         self.attachments = attachments
         self.isMediaLabel = isMediaLabel
         self.buttons = buttons
+        self.cards = cards
+        self.buttonID = buttonID
         self.confirmation = confirmation
     }
 
     func with(confirmation: VatioConfirmation?) -> VatioMessage {
         VatioMessage(
             id: id, role: role, content: content, createdAt: createdAt, isPending: isPending,
-            attachments: attachments, isMediaLabel: isMediaLabel, buttons: buttons, confirmation: confirmation
+            attachments: attachments, isMediaLabel: isMediaLabel, buttons: buttons, cards: cards,
+            buttonID: buttonID, confirmation: confirmation
         )
     }
 }
 
-/// A link the reply sends as a button.
+/// What a button under a reply says and does:
+/// - `url`: a link, which opens `url`.
+/// - `reply`: an option a tool returned. `VatioChat.tap` sends it, as the
+///   visitor saying `title`, and the agent gets its `id` with it.
+///
+/// Skip a button whose type you do not know.
 public struct VatioButton: Hashable, Sendable {
-    /// `url` today. Skip a button whose type you do not know.
+    /// `url` or `reply`.
     public let type: String
     /// What the button says, in the visitor's language.
     public let title: String
     /// Where it goes, for a `url` button.
-    public var url: URL? { URL(string: link) }
+    public var url: URL? { link.flatMap(URL.init(string:)) }
+    /// What the agent gets when it is tapped, for a `reply` button.
+    public let id: String?
+    /// An optional line under the title, for a `reply` button.
+    public let description: String?
 
     // As sent, which is how it is written in `content` too.
-    let link: String
+    let link: String?
 
+    /// A link.
     public init(type: String = "url", title: String, url: String) {
-        self.type = type
-        self.title = title
-        self.link = url
+        self.init(type: type, title: title, link: url, id: nil, description: nil)
     }
 
+    /// An option, for `VatioChat.tap` when all you kept is its id.
+    public init(id: String, title: String, description: String? = nil) {
+        self.init(type: "reply", title: title, link: nil, id: id, description: description)
+    }
+
+    init(type: String, title: String, link: String?, id: String?, description: String?) {
+        self.type = type
+        self.title = title
+        self.link = link
+        self.id = id
+        self.description = description
+    }
+
+    /// An option `VatioChat.tap` takes: a `reply` button with its id.
+    public var isOption: Bool { type == "reply" && id != nil }
+
     var isLink: Bool {
-        type == "url" && (link.lowercased().hasPrefix("https://") || link.lowercased().hasPrefix("http://"))
+        guard type == "url", let link = link?.lowercased() else { return false }
+        return link.hasPrefix("https://") || link.hasPrefix("http://")
+    }
+}
+
+/// A card the reply shows: draw them side by side, each with its picture,
+/// title, text and button. A card without a picture is still a card.
+public struct VatioCard: Hashable, Sendable {
+    public let title: String
+    /// A short text under the title; nil when there is none.
+    public let text: String?
+    /// The picture, https; nil when there is none.
+    public let image: URL?
+    /// A link that opens its `url`, or an option `VatioChat.tap` sends; nil
+    /// when the card has none.
+    public let button: VatioButton?
+
+    public init(title: String, text: String? = nil, image: URL? = nil, button: VatioButton? = nil) {
+        self.title = title
+        self.text = text
+        self.image = image
+        self.button = button
     }
 }
 
@@ -194,6 +262,27 @@ private func withoutLink(_ text: String, _ url: String) -> String {
         .replacingOccurrences(of: "\n{3,}", with: "\n\n", options: .regularExpression)
         .replacingOccurrences(of: "[ \t]{2,}", with: " ", options: .regularExpression)
         .trimmingCharacters(in: .whitespacesAndNewlines)
+}
+
+// A list's mark at the start of a line: "1.", "-", "•", "a)", or a run of
+// emoji. `[0-9]`, not `\d`: ICU's `\d` takes any script's digits, and the
+// web SDK's (JavaScript's) only these.
+private let listMark = try! NSRegularExpression(
+    pattern: "^\\s*(?:(?:[-*•·–—]|[0-9]{1,2}[.)]|[a-z][.)])\\s+|[\\p{So}\\uFE0F\\u200D]+\\s*)",
+    options: [.caseInsensitive]
+)
+
+// A line as Vatio compares it with an option's or a card's title: without a
+// list's mark, bold or a closing period, in lower case.
+private func plainLine(_ text: String) -> String {
+    let line = text.precomposedStringWithCompatibilityMapping
+        .replacingOccurrences(of: "\\*\\*|__|`", with: "", options: .regularExpression)
+    return listMark
+        .stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "")
+        .trimmingCharacters(in: .whitespacesAndNewlines)
+        .replacingOccurrences(of: "[\\s.,;!]+$", with: "", options: .regularExpression)
+        .replacingOccurrences(of: " {2,}", with: " ", options: .regularExpression)
+        .lowercased()
 }
 
 private func firstMatch(_ regex: NSRegularExpression, in string: String) -> NSTextCheckingResult? {
@@ -348,6 +437,8 @@ struct WireMessage: Decodable {
     let attachments: [WireAttachment]?
     let content_is_media_label: Bool?
     let buttons: [WireButton]?
+    let cards: [WireCard]?
+    let button_id: String?
     let confirmation: WireConfirmation?
 
     var message: VatioMessage {
@@ -359,6 +450,8 @@ struct WireMessage: Decodable {
             attachments: (attachments ?? []).map(\.attachment),
             isMediaLabel: content_is_media_label ?? false,
             buttons: (buttons ?? []).compactMap(\.button),
+            cards: (cards ?? []).compactMap(\.card),
+            buttonID: button_id,
             confirmation: confirmation?.confirmation
         )
     }
@@ -398,10 +491,57 @@ struct WireButton: Decodable {
     let type: String?
     let title: String?
     let url: String?
+    let id: String?
+    let description: String?
 
+    // Nil without what its type needs (a link's url, an option's id), so a
+    // button of a shape this version cannot read is left out.
     var button: VatioButton? {
-        guard let title, let url else { return nil }
-        return VatioButton(type: type ?? "url", title: title, url: url)
+        guard let title else { return nil }
+        let type = type ?? "url"
+        if type == "reply" {
+            guard let id, !id.isEmpty else { return nil }
+            return VatioButton(type: type, title: title, link: nil, id: id, description: description)
+        }
+        guard let url else { return nil }
+        return VatioButton(type: type, title: title, link: url, id: id, description: description)
+    }
+}
+
+struct WireCard: Decodable {
+    let title: String?
+    let text: String?
+    let image: String?
+    let button: WireButton?
+
+    private enum CodingKeys: String, CodingKey { case title, text, image, button }
+
+    // Field by field, so a field of a shape this version cannot read is lost
+    // instead of the message that carries the card.
+    init(from decoder: Decoder) throws {
+        let container = try? decoder.container(keyedBy: CodingKeys.self)
+        title = try? container?.decode(String.self, forKey: .title)
+        text = try? container?.decode(String.self, forKey: .text)
+        image = try? container?.decode(String.self, forKey: .image)
+        button = try? container?.decode(WireButton.self, forKey: .button)
+    }
+
+    // Nil without a title. Vatio labels every card's button; one that came
+    // without a label takes the card's title, which is what tapping it says.
+    var card: VatioCard? {
+        guard let title, !title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let labelled = button.map { button in
+            WireButton(
+                type: button.type, title: button.title ?? title, url: button.url, id: button.id,
+                description: button.description
+            )
+        }
+        return VatioCard(
+            title: title,
+            text: text,
+            image: image.flatMap(URL.init(string:)),
+            button: labelled?.button
+        )
     }
 }
 

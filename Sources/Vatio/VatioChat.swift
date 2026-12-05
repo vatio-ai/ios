@@ -174,6 +174,54 @@ public final class VatioChat: ObservableObject {
         }
     }
 
+    /// The visitor's tap on an option under a reply: a `reply` button, from
+    /// `message.buttons` or a card's `button`. It goes out as the visitor
+    /// saying the option's title, and the agent gets its `id` with it. Like
+    /// `send`, the visitor's message is in `messages` at once, marked
+    /// `isPending`, with `buttonID` set, and the reply follows.
+    ///
+    /// A link is not tapped here: open its `url`. Throws `invalid_button` for
+    /// a button that is not an option, `unknown_button` for an option the
+    /// conversation's latest replies do not offer, `no_conversation`,
+    /// `rate_limited`, …; on failure the pending message is removed.
+    public func tap(_ button: VatioButton) async throws {
+        guard button.isOption, let id = button.id else {
+            throw VatioError(
+                code: "invalid_button", message: "tap() takes an option (a reply button); open a url button's url"
+            )
+        }
+
+        // Worded as the server stores it, so a resync that brings the stored
+        // message first replaces this copy instead of doubling it (`merge`).
+        let pending = VatioMessage(
+            id: nextPendingID, role: .user, content: said(tapping: id) ?? button.title, createdAt: Date(),
+            isPending: true, buttonID: id
+        )
+        nextPendingID -= 1
+        messages.append(pending)
+        lastError = nil
+
+        do {
+            // An option belongs to a conversation, so a tap reconnects to the
+            // stored one, as `send` does, but never starts a new one.
+            let chat = try await ensureStarted(createIfMissing: false)
+            await ready()
+            let data = try await vatio.request(
+                "POST", "chats/\(chat.chatID)/messages", bearer: chat.chatToken, body: ["button_id": id]
+            )
+            let result = try? JSONDecoder().decode(WireSendResult.self, from: data)
+
+            confirm(pending, as: result?.message?.message, id: result?.user_message_id)
+            // As with send: a tap moves the conversation on, and the moment with it.
+            if feedback?.rating == nil { feedback = nil }
+            repliedAt = nil
+            if !subscribed { pollFor(Self.pollWindow) }
+        } catch {
+            messages.removeAll { $0.id == pending.id }
+            throw error
+        }
+    }
+
     /// Answers the feedback moment. `comment` (up to 2,000 characters) is
     /// meant for `.neutral` and `.bad`. Throws `feedback_unavailable` once the
     /// moment has passed.
@@ -397,13 +445,14 @@ public final class VatioChat: ObservableObject {
 
         case .updated(let id, let content, let isMediaLabel, let confirmation):
             // A voice note's transcript, in where the "Audio" label stood, or
-            // a confirmation card that changed. A transcript leaves the card.
+            // a confirmation card that changed. A transcript leaves the card,
+            // and the update leaves the buttons and cards it does not carry.
             guard let index = messages.firstIndex(where: { $0.id == id }) else { return }
             let old = messages[index]
             messages[index] = VatioMessage(
                 id: old.id, role: old.role, content: content, createdAt: old.createdAt,
                 attachments: old.attachments, isMediaLabel: isMediaLabel, buttons: old.buttons,
-                confirmation: confirmation ?? old.confirmation
+                cards: old.cards, buttonID: old.buttonID, confirmation: confirmation ?? old.confirmation
             )
 
         case .closed:
@@ -538,10 +587,23 @@ public final class VatioChat: ObservableObject {
         }
         messages[index] = stored ?? VatioMessage(
             id: id, role: .user, content: pending.content, createdAt: pending.createdAt,
-            attachments: pending.attachments, isMediaLabel: pending.isMediaLabel
+            attachments: pending.attachments, isMediaLabel: pending.isMediaLabel, buttonID: pending.buttonID
         )
         lastMessageID = max(lastMessageID, id)
         sort()
+    }
+
+    // The title the server stores for a tap on the option with this id: the
+    // option's own, or the card's for a card's button. The newest reply that
+    // offers it wins, as on the server.
+    private func said(tapping id: String) -> String? {
+        for message in messages.reversed() where message.role != .user {
+            if let option = message.buttons.first(where: { $0.isOption && $0.id == id }) { return option.title }
+            if let card = message.cards.first(where: { $0.button?.isOption == true && $0.button?.id == id }) {
+                return card.title
+            }
+        }
+        return nil
     }
 
     // The card as it now is, on the message that carries it.

@@ -109,4 +109,19 @@ final class ChatStore: ObservableObject {
             }
         }
     }
+
+    /// An option under a reply, or on a card: it goes out as the visitor's
+    /// message, the option's title.
+    func tap(_ option: VatioButton) {
+        sendError = nil
+        Task {
+            do {
+                try await chat.tap(option)
+            } catch let error as VatioError {
+                sendError = "\(error.code): \(error.message)"
+            } catch {
+                sendError = error.localizedDescription
+            }
+        }
+    }
 }
