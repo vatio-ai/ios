@@ -26,7 +26,7 @@ add this package and a SwiftUI chat screen in your app's style. See
 **1. Get the key.** The app needs the workspace's publishable key
 (`vatpub_…`): the Vatio MCP's `get_status` returns it as
 `put_in_the_app.publishable_key`, and the inbox lists the workspace's keys
-under **Settings → API keys**. One key works for debug and release builds and
+under **Channels → App**. One key works for debug and release builds and
 from any app or site: there is no list of allowed origins to set. A debug
 build (run from Xcode) talks to the newest version of the agent, the one your
 team has, and its conversations are your team's; a release build talks to the
